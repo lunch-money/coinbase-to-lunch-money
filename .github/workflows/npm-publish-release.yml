@@ -29,6 +29,21 @@ jobs:
       - name: Test
         run: yarn test --ci --coverage
 
-      - name: Publish
+      - name: Publish if version is new
         if: github.ref == 'refs/heads/main'
-        run: npm publish --access public --//registry.npmjs.org/:_authToken=${{ secrets.NPM_TOKEN }}
+        run: |
+          package_name=$(node -p 'require("./package.json").name')
+          package_version=$(node -p 'require("./package.json").version')
+          published_versions=$(npm view "$package_name" versions --json --registry=https://registry.npmjs.org --prefer-online)
+          version_status=$(jq -er --arg version "$package_version" '
+            if type == "string" then [.] elif type == "array" then .
+            else error("Unexpected npm versions response") end
+            | if index($version) == null then "new" else "published" end
+          ' <<< "$published_versions")
+
+          if [ "$version_status" = "published" ]; then
+            echo "$package_name@$package_version is already published. Skipping npm publish."
+            exit 0
+          fi
+
+          npm publish --access public --//registry.npmjs.org/:_authToken=${{ secrets.NPM_TOKEN }}
